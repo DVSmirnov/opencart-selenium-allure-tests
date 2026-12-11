@@ -1,73 +1,89 @@
-from selenium.webdriver import ActionChains
-from selenium.webdriver.common.by import By
-from selenium.common.exceptions import TimeoutException
-from selenium.webdriver.support.wait import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
+from urllib.parse import urljoin
+
 import allure
+from selenium.common.exceptions import TimeoutException
+from selenium.webdriver import ActionChains
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.wait import WebDriverWait
+
+TIMEOUT = 10  # секунд на ожидание элемента
 
 
-class Basepage:
+class BasePage:
     def __init__(self, driver):
         self.driver = driver
+        self.logger = driver.logger
 
-    @allure.step('Открыть страницу {path}')
-    def open(self, path):
-        try:
-            self.driver.logger.info("Opening url: {}".format(self.driver.base_url + path))
-            self.driver.get(self.driver.base_url + path)
-        except Exception:
-            self.driver.logger.error(f'Error during opening url {self.driver.base_url + path}')
-            allure.attach(self.driver.get_screenchot_as_png(), 'Screenshot', attachment_type=allure.attachment_type.PNG)
-            assert False, f"Страница {self.driver.base_url + path} не открывается"
+    @allure.step("Открыть страницу {path}")
+    def open(self, path=""):
+        """Открывает страницу магазина: base_url + путь, без двойных слэшей."""
+        base = self.driver.base_url.rstrip("/") + "/"
+        url = urljoin(base, path.lstrip("/"))
+        self.logger.info("Opening url: %s", url)
+        self.driver.get(url)
 
-    @allure.step('Кликнуть на локатор {locator}')
-    def click(self, locator):
-        try:
-            self.driver.logger.info("Clicking element: {}".format(locator))
-            ActionChains(self.driver).move_to_element(self.element(locator=locator)).pause(0.1).click().perform()
-        except Exception:
-            self.driver.logger.error(f'Error during clicking in {locator}')
-            allure.attach(self.driver.get_screenchot_as_png(), 'Screenshot', attachment_type=allure.attachment_type.PNG)
-            assert False, f"Не удалось кликнуть на локатор {locator}"
+    def click(self, element):
+        ActionChains(self.driver).move_to_element(element).pause(0.1).click().perform()
 
-    @allure.step('Ввести значение {value} в локатор {locator}')
-    def _input(self, locator, value):
-        try:
-            self.driver.logger.info("Input {} in input {}".format(value, locator))
-            web_element = self.element(locator=locator)
-            self.click(locator=locator)
-            web_element.clear()
-            web_element.send_keys(value)
-        except Exception:
-            self.driver.logger.error(f'Error during entering {value} in {locator}')
-            allure.attach(self.driver.get_screenchot_as_png(), 'Screenshot', attachment_type=allure.attachment_type.PNG)
-            assert False, f"Не удалось ввести значение {value} в локатор {locator}"
+    def _input(self, element, value):
+        # Введённое значение намеренно не пишем ни в лог, ни в отчёт: это может быть пароль
+        self.click(element)
+        element.clear()
+        element.send_keys(value)
 
-    @allure.step('Проверка наличия локатора {locator}')
+    @allure.step("Найти видимый элемент {locator}")
     def element(self, locator: tuple):
+        """Ждёт, пока элемент станет видимым, и возвращает его."""
+        self.logger.info("Waiting for element: %s", locator)
         try:
-            return WebDriverWait(self.driver, 5).until(EC.visibility_of_element_located(locator))
+            return WebDriverWait(self.driver, TIMEOUT).until(
+                EC.visibility_of_element_located(locator)
+            )
         except TimeoutException:
-            allure.attach(self.driver.get_screenchot_as_png(), 'Screenshot', attachment_type=allure.attachment_type.PNG)
-            assert False, f"Ожидание локатора {locator} заняло слишком много времени"
+            message = (
+                f"Элемент {locator} не появился за {TIMEOUT} с "
+                f"на странице {self.driver.current_url}"
+            )
+            self.logger.error(message)
+            raise AssertionError(message) from None
 
-    @allure.step('Проверка наличия локаторов {locator}')
+    @allure.step("Найти видимые элементы {locator}")
     def elements(self, locator: tuple):
+        """Ждёт, пока элементы станут видимыми, и возвращает их список."""
+        self.logger.info("Waiting for elements: %s", locator)
         try:
-            return WebDriverWait(self.driver, 5).until(EC.visibility_of_element_located(locator))
+            return WebDriverWait(self.driver, TIMEOUT).until(
+                EC.visibility_of_all_elements_located(locator)
+            )
         except TimeoutException:
-            allure.attach(self.driver.get_screenchot_as_png(), 'Screenshot', attachment_type=allure.attachment_type.PNG)
-            assert False, f"Ожидание локатора {locator} заняло слишком много времени"
+            message = (
+                f"Элементы {locator} не появились за {TIMEOUT} с "
+                f"на странице {self.driver.current_url}"
+            )
+            self.logger.error(message)
+            raise AssertionError(message) from None
 
-    @allure.step('Проверить, что элемент {product_name} присутствует в локаторе {locator}')
-    def product_name_varified(self, product_name, locator):
-        self.driver.logger.info("Check if element {} is present".format(locator))
-        return self.element((By.LINK_TEXT, product_name))
+    @allure.step("Дождаться текста «{expected}» в элементе {locator}")
+    def wait_text(self, locator: tuple, expected: str):
+        """Ждёт, пока в элементе появится ожидаемый текст, и возвращает фактический текст.
 
-    @allure.step('Найти все элементы с локатором {locator}')
-    def find_elements(self, locator: tuple):
+        Если текст не появился, ошибки здесь нет: возвращается то, что есть на странице,
+        чтобы assert в тесте показал реальное значение.
+        """
         try:
-            return WebDriverWait(self.driver, 5).until(EC.visibility_of_all_elements_located(locator))
+            WebDriverWait(self.driver, TIMEOUT).until(
+                EC.text_to_be_present_in_element(locator, expected)
+            )
         except TimeoutException:
-            allure.attach(self.driver.get_screenchot_as_png(), 'Screenshot', attachment_type=allure.attachment_type.PNG)
-            assert False, f"Ожидание локатора {locator} заняло слишком много времени"
+            pass
+        return self.element(locator).text
+
+    @allure.step("Подтвердить окно браузера")
+    def accept_alert(self):
+        """Ждёт окно подтверждения браузера и нажимает OK."""
+        try:
+            WebDriverWait(self.driver, TIMEOUT).until(EC.alert_is_present()).accept()
+        except TimeoutException:
+            message = "Окно подтверждения не появилось"
+            self.logger.error(message)
+            raise AssertionError(message) from None

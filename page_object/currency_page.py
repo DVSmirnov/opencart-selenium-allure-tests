@@ -1,21 +1,18 @@
-from page_object.base_page import Basepage
+import allure
 from selenium.webdriver.common.by import By
 
+from page_object.base_page import BasePage
 
-class CurrencyPage(Basepage):
-    CURRENCY = (By.ID, 'form-currency')
-    EURO = (By.NAME, 'EUR')
-    POUND_STERLING = (By.NAME, 'GBP')
-    US_DOLLAR = (By.NAME, 'USD')
 
-    def switch_to_euro(self):
-        self.element(self.CURRENCY).click()
-        self.element(self.EURO).click()
+class CurrencyPage(BasePage):
+    CURRENCY_TOGGLE = (By.CSS_SELECTOR, "#form-currency .dropdown-toggle")
+    CURRENT_SYMBOL = (By.CSS_SELECTOR, "#form-currency .dropdown-toggle strong")
 
-    def switch_to_pound(self):
-        self.element(self.CURRENCY).click()
-        self.element(self.POUND_STERLING).click()
+    @allure.step("Выбрать валюту {code}")
+    def select_currency(self, code):
+        """Выбирает валюту по коду: EUR, GBP или USD."""
+        self.element(self.CURRENCY_TOGGLE).click()
+        self.element((By.NAME, code)).click()
 
-    def switch_to_dollar(self):
-        self.element(self.CURRENCY).click()
-        self.element(self.US_DOLLAR).click()
+    def current_symbol(self, expected):
+        return self.wait_text(self.CURRENT_SYMBOL, expected)
